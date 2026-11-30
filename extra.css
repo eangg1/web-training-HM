@@ -54,3 +54,7 @@ dialog{margin:auto;max-height:calc(100dvh - 32px);overflow-y:auto}
 :root[data-dir=next] .view.active{animation:inNext .22s ease-out}
 :root[data-dir=prev] .view.active{animation:inPrev .22s ease-out}
 @media(prefers-reduced-motion:reduce){:root[data-dir] .view.active{animation:none}}
+:root{--t-cy:#0d9488}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--t-cy:#2dd4bf}}
+:root[data-theme=dark]{--t-cy:#2dd4bf}
+.ty-cy{--tc:var(--t-cy)}

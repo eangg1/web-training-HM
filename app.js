@@ -1,5 +1,5 @@
 (() => {
-const VER = '1.3.0';
+const VER = '1.4.0';
 const $ = s => document.querySelector(s), KEY = 'hm-tracker-v1';
 const S = DATA.sessions, ORIG = JSON.parse(JSON.stringify(S));
 const norm = o => Object.assign({ done: {}, mode: 'adj', edits: {}, log: {}, skip: {}, move: {}, lastBak: 0, lt: [], zn: {}, undo: null }, o);
@@ -28,7 +28,8 @@ const ed = s => st.move[s.d] || s.d;
 const pend = s => !st.done[s.d] && !st.skip[s.d];
 const sorted = () => S.slice().sort((a, b) => ed(a) < ed(b) ? -1 : ed(a) > ed(b) ? 1 : 0);
 const pc = sec => { const r = Math.round(sec); return Math.floor(r / 60) + ':' + pad(r % 60); };
-const ak = s => { const l = st.log[s.d]; return l && l.km ? l.km : km(s); };
+const isCy = s => /Cycling/.test(s.t);
+const ak = s => { if (isCy(s)) return 0; const l = st.log[s.d]; return l && l.km ? l.km : km(s); };
 const target = s => (/Run 2/.test(s.t) || /Long run/.test(s.t)) && !/race pace/.test(txt(s)) ? [475, 535] : null;
 const easyLim = () => parseInt(((st.zn[0] || DATA.zones[0])[1].match(/\d+/) || [163])[0]);
 const isEasy = s => !!target(s) || (/Run 1/.test(s.t) && /easy/.test(txt(s)) && !/Z[345]|race pace/.test(txt(s)));
@@ -39,7 +40,8 @@ function logInfo(s) {
   const p = [];
   if (l.km) p.push(nk(l.km) + ' km');
   if (l.min) p.push(Math.round(l.min) + ' mnt');
-  if (l.km && l.min) {
+  if (l.km && l.min && isCy(s)) p.push(nk(l.km / l.min * 60) + ' km/jam');
+  else if (l.km && l.min) {
     const sec = l.min * 60 / l.km, tg = target(s);
     p.push(pc(sec) + '/km' + (tg ? (sec < tg[0] ? ' (lebih cepat dari target)' : sec > tg[1] ? ' (lebih lambat dari target)' : ' (sesuai target)') : ''));
   }
@@ -48,6 +50,7 @@ function logInfo(s) {
   if (l.sleep) p.push(l.sleep + ' jam tidur');
   if (l.fast) p.push('puasa');
   if (hrOver(s)) p.push('⚠ di atas zona easy');
+  if (isCy(s) && l.hr && l.hr >= 150) p.push('⚠ di atas batas cycling easy (±150)');
   if (l.note) p.push('“' + esc(l.note) + '”');
   return p.join(' · ');
 }
@@ -57,8 +60,8 @@ const act = s => { const d = s.d; return st.done[d]
   : `<button class="btn" data-lg="${d}">✓ Selesai & catat</button><button class="btn sm" data-sk="${d}">Skip</button><button class="btn sm" data-mv="${d}">Pindah tanggal</button>`
     + (st.skip[d] || st.move[d] ? `<button class="btn sm" data-un="${d}">Kembalikan</button>` : ''); };
 
-const ty = s => /Strength/.test(s.t) ? 'st' : /Long run|RACE/.test(s.t) ? 'lr' : 'rn';
-const tyName = s => ({ st: 'Strength', lr: /RACE/.test(s.t) ? 'Race' : 'Long run', rn: 'Lari' })[ty(s)];
+const ty = s => /Strength/.test(s.t) ? 'st' : /Cycling/.test(s.t) ? 'cy' : /Long run|RACE/.test(s.t) ? 'lr' : 'rn';
+const tyName = s => ({ st: 'Strength', lr: /RACE/.test(s.t) ? 'Race' : 'Long run', rn: 'Lari', cy: 'Cycling' })[ty(s)];
 
 function row(s) {
   const k = km(s), d = st.done[s.d], sk = st.skip[s.d], mv = st.move[s.d], li = d ? logInfo(s) : '';
@@ -147,9 +150,9 @@ function ics() {
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//HM Tracker//ID', 'CALSCALE:GREGORIAN'];
   sorted().filter(pend).forEach(s => {
     const d = ed(s), ram = d >= DATA.ramadan && d < DATA.lebaran, [h, m] = (ram ? t2 : t1).split(':').map(Number);
-    const a = dt(d); a.setHours(h, m); const b = new Date(a.getTime() + Math.max(45, Math.round(km(s) * 8.5)) * 6e4);
+    const a = dt(d); a.setHours(h, m); const b = new Date(a.getTime() + (isCy(s) ? (s.mn || 35) : Math.max(45, Math.round(km(s) * 8.5))) * 6e4);
     L.push('BEGIN:VEVENT', `UID:hm-${s.d}@hm-tracker`, `DTSTAMP:${stamp}`, `DTSTART:${f(a)}`, `DTEND:${f(b)}`,
-      'SUMMARY:' + e((km(s) ? '🏃 ' : '🏋️ ') + s.t + (km(s) ? ' · ' + nk(km(s)) + ' km' : '')), 'DESCRIPTION:' + e(txt(s)),
+      'SUMMARY:' + e((isCy(s) ? '🚴 ' : km(s) ? '🏃 ' : '🏋️ ') + s.t + (km(s) ? ' · ' + nk(km(s)) + ' km' : '')), 'DESCRIPTION:' + e(txt(s)),
       'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', 'DESCRIPTION:Latihan', 'END:VALARM', 'END:VEVENT');
   });
   if ($('#i3').checked) {
@@ -165,7 +168,7 @@ function ics() {
 }
 
 function proj() {
-  const c = S.filter(s => st.done[s.d] && st.log[s.d] && st.log[s.d].km >= 8 && st.log[s.d].min > 0);
+  const c = S.filter(s => st.done[s.d] && st.log[s.d] && st.log[s.d].km >= 8 && st.log[s.d].min > 0 && !isCy(s));
   if (!c.length) return '<p style="color:var(--mu)">Catat sesi ≥ 8 km (jarak dan durasi) untuk melihat proyeksi.</p>';
   const q = c.filter(s => /race pace|Z4/.test(txt(s))), s = (q.length ? q : c).slice(-1)[0], l = st.log[s.d];
   const T = l.min * 60 * Math.pow(21.1 / l.km, 1.06), h = sec => { const r = Math.round(sec); return Math.floor(r / 3600) + ':' + pad(Math.floor(r % 3600 / 60)) + ':' + pad(r % 60); };
@@ -223,7 +226,7 @@ function openZn() {
 function weekText(w) {
   const ss = S.filter(s => s.w === w), d = ss.filter(s => st.done[s.d]), sk = ss.filter(s => st.skip[s.d]);
   const p = ss.reduce((a, s) => a + km(s), 0), lr = ss.find(s => /Run 3|RACE/.test(s.t));
-  const runs = d.filter(s => st.log[s.d] && st.log[s.d].km && st.log[s.d].min);
+  const runs = d.filter(s => !isCy(s) && st.log[s.d] && st.log[s.d].km && st.log[s.d].min);
   const tk = runs.reduce((x, s) => x + st.log[s.d].km, 0), tm = runs.reduce((x, s) => x + st.log[s.d].min, 0);
   const rp = d.map(s => st.log[s.d] && st.log[s.d].rpe).filter(Boolean), nt = d.map(s => st.log[s.d] && st.log[s.d].note).filter(Boolean);
   const L = [`🏃 Minggu ${w} · ${ss[0].ph}`, `Km: ${nk(weekAct(w))} dari ${nk(p)} (plan)`, `Sesi: ${d.length}/${ss.length} selesai${sk.length ? ', ' + sk.length + ' skip' : ''}`];
@@ -330,14 +333,14 @@ function renderToday() {
 
 let pv = 'list', cm = null;
 const monthsR = () => { const a = [], e = dt(DATA.race); for (let d = new Date(dt(DATA.start).getFullYear(), dt(DATA.start).getMonth(), 1); d <= e; d.setMonth(d.getMonth() + 1)) a.push(iso(d).slice(0, 7)); return a; };
-const pvBar = () => `<div class="toggle"><button data-pv="list" class="${pv === 'list' ? 'on' : ''}">Daftar</button><button data-pv="cal" class="${pv === 'cal' ? 'on' : ''}">Kalender</button></div><div class="acts" style="margin-bottom:12px"><button class="btn sm" data-sh>↔ Geser plan</button>${st.undo ? '<button class="btn sm" data-shu>↩ Urungkan geser</button>' : ''}</div><div class="cleg" style="margin-bottom:12px"><span class="cx ok ty-rn">Lari</span><span class="cx ok ty-lr">Long run</span><span class="cx ok ty-st">Strength</span></div>`;
+const pvBar = () => `<div class="toggle"><button data-pv="list" class="${pv === 'list' ? 'on' : ''}">Daftar</button><button data-pv="cal" class="${pv === 'cal' ? 'on' : ''}">Kalender</button></div><div class="acts" style="margin-bottom:12px"><button class="btn sm" data-sh>↔ Geser plan</button>${st.undo ? '<button class="btn sm" data-shu>↩ Urungkan geser</button>' : ''}</div><div class="cleg" style="margin-bottom:12px"><span class="cx ok ty-rn">Lari</span><span class="cx ok ty-lr">Long run</span><span class="cx ok ty-st">Strength</span><span class="cx ok ty-cy">Cycling</span></div>`;
 
 function calHtml() {
   const M = monthsR(), t = today();
   if (!cm || !M.includes(cm)) cm = M.includes(t.slice(0, 7)) ? t.slice(0, 7) : (t < M[0] + '-01' ? M[0] : M[M.length - 1]);
   const [Y, Mo] = cm.split('-').map(Number), first = new Date(Y, Mo - 1, 1), off = (first.getDay() + 6) % 7, n = new Date(Y, Mo, 0).getDate(), i = M.indexOf(cm);
   const by = {}; S.forEach(s => (by[ed(s)] = by[ed(s)] || []).push(s));
-  const ab = s => /Strength A/.test(s.t) ? 'S·A' : /Strength B/.test(s.t) ? 'S·B' : /Run 1/.test(s.t) ? 'Q' : /Run 2/.test(s.t) ? 'E' : /Long/.test(s.t) ? 'LR' : /Shake/.test(s.t) ? 'SO' : '🏁';
+  const ab = s => /Strength A/.test(s.t) ? 'S·A' : /Strength B/.test(s.t) ? 'S·B' : /Run 1/.test(s.t) ? 'Q' : /Run 2/.test(s.t) ? 'E' : /Long/.test(s.t) ? 'LR' : /Shake/.test(s.t) ? 'SO' : /Cycling/.test(s.t) ? 'CY' : '🏁';
   let c = '';
   for (let k = 0; k < off; k++) c += '<div class="cd off"></div>';
   for (let d = 1; d <= n; d++) {
@@ -353,8 +356,8 @@ function calHtml() {
     <div class="calh"><button class="btn sm" data-cm="-1" ${i <= 0 ? 'disabled' : ''}>‹</button><b>${name}</b><button class="btn sm" data-cm="1" ${i >= M.length - 1 ? 'disabled' : ''}>›</button></div>
     <div class="cal">${['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map(x => `<div class="cw">${x}</div>`).join('')}${c}</div>
     <p class="cs">${md.length}/${ms.length} sesi selesai · ${ms.filter(s => st.skip[s.d]).length} skip · ${nk(md.reduce((a, s) => a + ak(s), 0))} km aktual</p>
-    <div class="cleg"><span class="cx ok ty-rn">Lari biasa</span><span class="cx ok ty-lr">Long run</span><span class="cx ok ty-st">Strength</span></div><div class="cleg" style="margin-top:6px"><span class="cx ok ty-rn">✓ Selesai</span><span class="cx pd ty-rn">Belum</span><span class="cx ov">Tertunda</span><span class="cx sk">Skip</span><span class="cx mv">Dipindah</span></div>
-    <p class="cs">S·A/S·B strength · Q quality · E easy · LR long run · SO shakeout. Latar kuning = Ramadan. Ketuk sesi untuk membuka.</p>`;
+    <div class="cleg"><span class="cx ok ty-rn">Lari biasa</span><span class="cx ok ty-lr">Long run</span><span class="cx ok ty-st">Strength</span><span class="cx ok ty-cy">Cycling</span></div><div class="cleg" style="margin-top:6px"><span class="cx ok ty-rn">✓ Selesai</span><span class="cx pd ty-rn">Belum</span><span class="cx ov">Tertunda</span><span class="cx sk">Skip</span><span class="cx mv">Dipindah</span></div>
+    <p class="cs">S·A/S·B strength · Q quality · E easy · LR long run · SO shakeout · CY cycling. Latar kuning = Ramadan. Ketuk sesi untuk membuka.</p>`;
 }
 
 function renderPlan() {
@@ -450,9 +453,9 @@ function openSes(d) {
   show();
 }
 function openLog(d) {
-  const x = S.find(y => y.d === d), l = st.log[d] || {}, run = km(x) > 0;
+  const x = S.find(y => y.d === d), l = st.log[d] || {}, run = km(x) > 0 || isCy(x);
   $('#dlg').innerHTML = `<h3>Catat · ${esc(x.t)}</h3>
-    ${run ? `<div class="g2"><label>Jarak (km)<input id="l1" type="number" step="0.01" min="0" inputmode="decimal" value="${l.km || km(x)}"></label>
+    ${run ? `<div class="g2"><label>Jarak (km)<input id="l1" type="number" step="0.01" min="0" inputmode="decimal" value="${l.km || km(x) || ''}"></label>
     <label>Durasi (menit)<input id="l2" type="number" step="0.1" min="0" inputmode="decimal" value="${l.min || ''}"></label></div>
     <label>HR rata-rata<input id="l3" type="number" min="0" inputmode="numeric" value="${l.hr || ''}"></label>`
     : `<label>Durasi (menit)<input id="l2" type="number" min="0" inputmode="numeric" value="${l.min || ''}"></label>`}
@@ -592,4 +595,84 @@ syncTheme();
 render();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+
+
+
+
+
+
+
+
+
+// Menyamakan data.js dengan PDF "Ramadan + cycling" + sesi cycling Jumat. Dimuat setelah data.js, sebelum app.js.
+(() => {
+  const S = DATA.sessions, by = d => S.find(s => s.d === d);
+  const SB = ' Setelah berbuka.';
+  const ST2 = '2×6–8 rep per gerakan, sisakan 2–3 rep.', STB = '2×6–8 rep (core 2×10), sisakan 2–3 rep.', STL = '2×6–8 rep per gerakan, boleh lebih ringan.';
+  const Z4 = '(HR 175–182, pace 6:52–7:17, jeda 3 mnt jog)', RP = '(HR 170–178, 7:05–7:15';
+  const LIBUR = 'Libur Lebaran: istirahat total atau jalan santai.';
+  // Penyesuaian sesuai PDF: tanggal -> field yang diubah
+  const O = {
+    '2027-02-08': { pa: '2×6–8 rep per gerakan, beban ±90–95% dari M10, sisakan 2–3 rep.' },
+    '2027-02-09': { ka: 6, pa: '6 km easy (HR di bawah 163, ±50 mnt) + 5 strides: 20 dtk cepat tapi rileks + 40 dtk jalan. Minggu pertama puasa, tanpa interval.' },
+    '2027-02-11': { pa: STB },
+    '2027-02-15': { pa: STL }, '2027-02-18': { pa: STL },
+    '2027-02-22': { pa: ST2 }, '2027-03-01': { pa: ST2 },
+    '2027-02-25': { pa: STB }, '2027-03-04': { pa: STB },
+    '2027-02-23': { ka: 7, pa: `7 km: 2 km easy, 2×8 mnt Z4 ${Z4}, 1,5 km easy` },
+    '2027-02-27': { ka: 14, pa: '14 km easy (HR di bawah 163, ±120 mnt), tanpa race pace. Gel/isotonik tiap 30–40 mnt' },
+    '2027-03-02': { ka: 7, pa: `7 km: 2 km easy, 2×10 mnt Z4 ${Z4}, 1,5 km easy` },
+    '2027-03-06': { ka: 12, pa: '12 km easy (HR di bawah 163, ±100 mnt). Malam-malam akhir Ramadan, tidur sering kurang: jangan dipaksa.' },
+    '2027-03-08': { pa: '2 set ringan per gerakan (hanya gerakan yang biasa). Boleh skip kalau lelah.' },
+    '2027-03-09': { ka: 0, pa: LIBUR, chg: true },
+    '2027-03-10': { ka: 0, pa: LIBUR, chg: true },
+    '2027-03-11': { t: 'Run 2: Easy', ko: 0, ka: 6, chg: true,
+      po: 'Strength B: 2×6–8 rep (volume turun ±50%), gerakan yang sudah biasa',
+      pa: '6 km easy, HR di bawah 163 (±50 mnt) + 4 strides: 20 dtk cepat tapi rileks + 40 dtk jalan. Menggantikan Run 1 dan Run 2.' },
+    '2027-03-13': { ka: 12, pa: '12 km easy, HR di bawah 163 (±100 mnt). Gel/isotonik tiap 30–40 mnt' },
+    '2027-03-16': { ka: 8, chg: true, pa: `±8 km: 1 km easy, 4×1,6 km race pace ${RP}, jeda 2 mnt jalan), 0,5 km easy` },
+    '2027-03-20': { ko: 12, po: '12 km easy', ka: 14, chg: true,
+      pa: `14 km total (±120 mnt): 4 km easy, 6 km race pace ${RP}), 4 km easy. Gel/isotonik tiap 30–40 mnt` }
+  };
+  Object.keys(O).forEach(d => { const x = by(d); if (x) Object.assign(x, O[d]); });
+  // Selama Ramadan semua sesi dilakukan setelah berbuka
+  S.forEach(x => { if (x.d >= '2027-02-08' && x.d <= '2027-03-08' && !/Setelah berbuka/.test(x.pa)) x.pa += (/\.$/.test(x.pa) ? '' : '.') + SB; });
+
+  const add = (x, before) => { if (by(x.d)) return; const i = S.findIndex(s => s.w === x.w && s.d > x.d); if (i < 0) S.push(x); else S.splice(i, 0, x); };
+  // Strength B Jumat 12 Mar (pindah dari Kamis)
+  add({ w: 15, ph: 'Taper', d: '2027-03-12', day: 'Jumat', t: 'Strength B', po: 'Istirahat', pa: '2×6–8 rep per gerakan. Jangan coba gerakan baru.', ko: 0, ka: 0, chg: true });
+
+  // Cycling Jumat
+  if (!S.some(s => /Cycling/.test(s.t))) {
+    const B = 'jalan datar, HR di bawah ±150 (masih bisa ngobrol), kadensi 80–90, tanpa sprint atau tanjakan.';
+    const REST = 'Istirahat / jalan santai';
+    // [minggu, tanggal, durasi, jarak, tambahan, menit, teks plan awal bila beda]
+    [[1, '2026-12-04', '30', '±10', 'Helm dan lampu wajib, hindari jam 10.00–16.00. Hari ini jangan sampai capek karena besok long run.', 30],
+     [2, '2026-12-11', '35', '±12', '', 35], [3, '2026-12-18', '40', '±13', '', 40],
+     [4, '2026-12-25', '30', '±10', 'Minggu pemulihan, boleh skip.', 30],
+     [5, '2027-01-01', '40', '±13', '', 40], [6, '2027-01-08', '45', '±15', '', 45], [7, '2027-01-15', '45', '±15', '', 45],
+     [8, '2027-01-22', '30', '±10', 'Minggu pemulihan, boleh skip.', 30],
+     [9, '2027-01-29', '40', '±13', 'Besok long run 15 km, jaga tetap santai.', 40],
+     [10, '2027-02-05', '40', '±13', 'Besok long run 16 km, jaga tetap santai.', 40],
+     [11, '2027-02-12', '30–40', '±10–13', 'Setelah berbuka. Skip kalau lelah atau kurang tidur.', 35, REST],
+     [12, '2027-02-19', '30', '±10', 'Setelah berbuka. Minggu pemulihan, boleh skip.', 30, REST],
+     [13, '2027-02-26', '30–40', '±10–13', 'Setelah berbuka. Skip kalau lelah.', 35, REST],
+     [14, '2027-03-05', '30', '±10', 'Setelah berbuka. Skip kalau lelah atau kurang tidur.', 30, REST],
+     [16, '2027-03-19', '30', '±10', 'Opsional, sangat santai. Skip kalau kaki terasa berat.', 30, REST]
+    ].forEach(([w, d, dur, km, extra, mn, orig]) => {
+      const ref = S.find(s => s.w === w); if (!ref) return;
+      const pa = `Cycling easy ${dur} mnt (${km} km), ${B}${extra ? ' ' + extra : ''}`;
+      add({ w, ph: ref.ph, d, day: 'Jumat', t: 'Cycling easy', po: orig || pa, pa, ko: 0, ka: 0, mn, chg: !!orig });
+    });
+  }
+
+  // Panduan
+  const G = DATA.guide, g = k => G.find(x => x[0].indexOf(k) === 0);
+  const l = g('Jika Lebaran'); if (l) { l[0] = 'Lebaran'; l[1] = 'Tanggal resmi menunggu sidang isbat. Jadwal tetap berlaku jika bergeser sehari: Selasa–Rabu libur, Kamis lari easy 6 km, Jumat strength B, Sabtu long run 12 km.'; }
+  const t = g('Target race'); if (t) t[1] = t[1].replace('16 km', '14 km');
+  if (!g('Cycling')) G.push(['Cycling (Jumat)', 'Easy 30–45 mnt, HR di bawah ±150, jalan datar, helm dan lampu wajib. Pelengkap aerobik: skip kalau kaki berat atau kurang tidur. Tidak ada di M15 dan M17.']);
+  const iv = g('Interval'); if (iv) iv[1] = 'Interval 5×1 km Z5a (M11) ditiadakan: M11 hanya easy + strides. Tempo Z4 kembali di M13–M14. Re-test LT dibatalkan karena puasa.';
+  const r12 = by('2027-02-20'); if (r12) r12.pa = r12.pa.replace('Re-test LT ditunda', 'Re-test LT dibatalkan (tidak akurat saat puasa)');
+  const s2 = (DATA.strengthTips || []).find(x => x[0] === 'Saat Ramadan'); if (s2) s2[1] = s2[1].replace('beban turun ±10%', 'beban ±90–95% dari M10');
 })();
