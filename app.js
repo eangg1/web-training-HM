@@ -1,5 +1,5 @@
 (() => {
-const VER = '1.4.2';
+const VER = '1.4.3';
 const $ = s => document.querySelector(s), KEY = 'hm-tracker-v1';
 const S = DATA.sessions, ORIG = JSON.parse(JSON.stringify(S));
 const norm = o => Object.assign({ done: {}, mode: 'adj', edits: {}, log: {}, skip: {}, move: {}, lastBak: 0, lt: [], zn: {}, undo: null }, o);
@@ -79,13 +79,16 @@ function stats() {
 }
 
 const cw = () => (sorted().find(s => pend(s) && ed(s) >= today()) || S[S.length - 1]).w;
+const cyTarget = s => { const m = isCy(s) && txt(s).match(/\(±(\d+)/); return m ? +m[1] : 0; };
+const weekCyPlan = w => S.filter(s => s.w === w).reduce((a, s) => a + cyTarget(s), 0);
 const weekCy = w => S.filter(s => s.w === w && st.done[s.d]).reduce((a, s) => a + ck(s), 0);
 const weekAct = w => S.filter(s => s.w === w && st.done[s.d]).reduce((a, s) => a + ak(s), 0);
 
 const weekCard = () => {
   const w = cw(), ss = S.filter(s => s.w === w), p = ss.reduce((a, s) => a + km(s), 0), a = weekAct(w);
-  const left = ss.filter(pend).length, d = ss.filter(s => st.done[s.d]).length, c = weekCy(w);
-  return `<h2>Minggu ${w} · ${ss[0].ph}</h2><div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>${nk(a)} / ${nk(p)} km</b><span style="color:var(--mu)">${d} selesai · ${left} tersisa</span></div><div class="bar"><i style="width:${p ? Math.min(100, Math.round(a / p * 100)) : 0}%"></i></div><div class="split"><span class="sr">🏃 Lari ${nk(a)} km</span><span class="sc">🚴 Cycling ${nk(c)} km</span><b>Total ${nk(a + c)} km</b></div></div>`;
+  const left = ss.filter(pend).length, d = ss.filter(s => st.done[s.d]).length, c = weekCy(w), cp = weekCyPlan(w),
+    cs = ss.filter(s => isCy(s) && st.done[s.d]).length, cl = ss.filter(s => isCy(s) && pend(s)).length;
+  return `<h2>Minggu ${w} · ${ss[0].ph}</h2><div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>🏃 ${nk(a)} / ${nk(p)} km</b><span style="color:var(--mu)">${d} selesai · ${left} tersisa</span></div><div class="bar"><i style="width:${p ? Math.min(100, Math.round(a / p * 100)) : 0}%"></i></div>${ss.some(isCy) ? `<div style="display:flex;justify-content:space-between;margin:14px 0 8px"><b>🚴 ${cp ? nk(c) + ' / ' + nk(cp) : nk(c)} km</b><span style="color:var(--mu)">${cs} selesai · ${cl} tersisa</span></div><div class="bar cy"><i style="width:${cp ? Math.min(100, Math.round(c / cp * 100)) : 0}%"></i></div>` : ''}<div class="split"><b>Total ${nk(a + c)} km</b></div></div>`;
 };
 
 const warns = () => {
