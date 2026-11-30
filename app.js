@@ -1,5 +1,5 @@
 (() => {
-const VER = '1.4.3';
+const VER = '1.4.4';
 const $ = s => document.querySelector(s), KEY = 'hm-tracker-v1';
 const S = DATA.sessions, ORIG = JSON.parse(JSON.stringify(S));
 const norm = o => Object.assign({ done: {}, mode: 'adj', edits: {}, log: {}, skip: {}, move: {}, lastBak: 0, lt: [], zn: {}, undo: null }, o);
@@ -50,6 +50,7 @@ function logInfo(s) {
   if (l.rpe) p.push('RPE ' + l.rpe);
   if (l.sleep) p.push(l.sleep + ' jam tidur');
   if (l.fast) p.push('puasa');
+  if (l.wt && Object.keys(l.wt).length) p.push('beban ' + Object.keys(l.wt).length + ' gerakan');
   if (hrOver(s)) p.push('⚠ di atas zona easy');
   if (isCy(s) && l.hr && l.hr >= 150) p.push('⚠ di atas batas cycling easy (±150)');
   if (l.note) p.push('“' + esc(l.note) + '”');
@@ -81,6 +82,10 @@ function stats() {
 const cw = () => (sorted().find(s => pend(s) && ed(s) >= today()) || S[S.length - 1]).w;
 const cyTarget = s => { const m = isCy(s) && txt(s).match(/\(±(\d+)/); return m ? +m[1] : 0; };
 const weekCyPlan = w => S.filter(s => s.w === w).reduce((a, s) => a + cyTarget(s), 0);
+const ld = s => { const l = st.log[s.d]; return st.done[s.d] && l && l.rpe && l.min ? l.rpe * l.min : 0; };
+const weekLd = w => S.filter(s => s.w === w).reduce((a, s) => a + ld(s), 0);
+const hms = v => { const a = v.split(':').map(Number); return a.length === 3 ? a[0] * 3600 + a[1] * 60 + a[2] : a[0] * 3600 + a[1] * 60; };
+const fh = sec => { const r = Math.round(sec); return Math.floor(r / 3600) + ':' + pad(Math.floor(r % 3600 / 60)) + ':' + pad(r % 60); };
 const weekCy = w => S.filter(s => s.w === w && st.done[s.d]).reduce((a, s) => a + ck(s), 0);
 const weekAct = w => S.filter(s => s.w === w && st.done[s.d]).reduce((a, s) => a + ak(s), 0);
 
@@ -237,6 +242,7 @@ function weekText(w) {
   const L = [`🏃 Minggu ${w} · ${ss[0].ph}`, `Km: ${nk(weekAct(w))} dari ${nk(p)} (plan)`, `Sesi: ${d.length}/${ss.length} selesai${sk.length ? ', ' + sk.length + ' skip' : ''}`];
   if (lr && st.done[lr.d]) L.push(`Long run: ${nk(ak(lr))} km`);
   if (weekCy(w)) L.push(`Cycling: ${nk(weekCy(w))} km`);
+  if (weekLd(w)) L.push(`Beban latihan: ${Math.round(weekLd(w))} (RPE × menit)`);
   if (tk && tm) L.push(`Pace rata-rata: ${pc(tm * 60 / tk)}/km`);
   if (rp.length) L.push(`RPE rata-rata: ${nk(rp.reduce((x, y) => x + y, 0) / rp.length)}`);
   if (nt.length) L.push('Catatan: ' + nt.join('; '));
@@ -399,6 +405,58 @@ function chart(L, A, B, line, ref, C) {
   return `<svg viewBox="0 0 ${W} ${H}" class="ch" role="img">${g}</svg>`;
 }
 
+function strCard() {
+  const ex = {};
+  sorted().filter(s => st.done[s.d] && st.log[s.d] && st.log[s.d].wt).forEach(s => Object.keys(st.log[s.d].wt).forEach(n => (ex[n] = ex[n] || []).push({ w: s.w, v: st.log[s.d].wt[n] })));
+  const ks = Object.keys(ex);
+  if (!ks.length) return '<p style="color:var(--mu)">Isi beban (kg) saat mencatat sesi strength untuk melihat progresnya. Plan Ramadan memakai ±90–95% dari beban Minggu 10.</p>';
+  const rows = ks.map(n => {
+    const a = ex[n], f = a[0].v, l = a[a.length - 1].v, dl = l - f, m10 = a.filter(q => q.w === 10).pop();
+    return `<tr><td>${esc(n)}</td><td>${nk(f)}</td><td>${nk(l)}${a.length > 1 && dl ? ' <small style="color:var(--mu)">(' + (dl > 0 ? '+' : '') + nk(dl) + ')</small>' : ''}</td><td>${nk(Math.max(...a.map(q => q.v)))}</td><td>${m10 ? nk(m10.v * .9) + '–' + nk(m10.v * .95) : '–'}</td></tr>`;
+  }).join('');
+  return `<table><tr><th>Gerakan</th><th>Awal</th><th>Terakhir</th><th>Maks</th><th>Ramadan</th></tr>${rows}</table><small style="color:var(--mu);display:block;margin-top:6px">Satuan kg. Kolom Ramadan = 90–95% dari beban Minggu 10 (muncul bila beban M10 tercatat).</small>`;
+}
+
+function loadCard(weeks) {
+  const V = weeks.map(weekLd);
+  if (!V.some(v => v > 0)) return '<p style="color:var(--mu)">Isi RPE dan durasi (menit) saat mencatat sesi. Beban = RPE × menit, dijumlahkan per minggu, termasuk strength dan cycling.</p>';
+  const W = 340, H = 170, p = 34, b = 22, mx = Math.max(...V, 1) * 1.1, bw = (W - p) / weeks.length, y = v => H - b - (H - b - 8) * v / mx;
+  let g = [0, .5, 1].map(f => { const v = mx / 1.1 * f; return `<line x1="${p}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${p - 4}" y="${y(v) + 3}" class="gt" text-anchor="end">${Math.round(v)}</text>`; }).join('');
+  weeks.forEach((wk, i) => {
+    g += `<text x="${p + bw * (i + .5)}" y="${H - 6}" class="gt" text-anchor="middle">${wk}</text>`;
+    if (V[i] > 0) g += `<rect x="${p + bw * (i + .2)}" y="${y(V[i])}" width="${bw * .6}" height="${H - b - y(V[i])}" class="${isRam(wk) ? 'bw' : 'ba'}"/>`;
+  });
+  const cur = cw(), c = weekLd(cur), q = weekLd(cur - 1), T = { rn: 0, cy: 0, st: 0 };
+  S.filter(s => s.w === cur).forEach(s => { T[ty(s) === 'lr' ? 'rn' : ty(s)] += ld(s); });
+  let sum = `<p style="margin:8px 0"><b>Minggu ${cur}: ${Math.round(c)}</b> · 🏃 ${Math.round(T.rn)} · 🚴 ${Math.round(T.cy)} · 🏋️ ${Math.round(T.st)}</p>`;
+  if (c > 0 && q > 0) {
+    const r = Math.round((c / q - 1) * 100);
+    sum += `<p style="color:var(--mu);font-size:13px;margin-bottom:8px">${r >= 0 ? '+' : ''}${r}% dibanding minggu ${cur - 1} (${Math.round(q)})</p>`;
+    if (r > 30) sum += `<div class="warn">⚠️ Beban naik lebih dari 30% dari minggu lalu. Pertimbangkan sesi berikutnya lebih santai.</div>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" class="ch" role="img">${g}</svg>${sum}
+    <div class="lgd"><span style="color:var(--ac)">■ Biasa</span><span style="color:var(--wr)">■ Minggu Ramadan</span></div>
+    <small style="color:var(--mu);display:block;margin-top:6px">Beban = RPE × menit per sesi, dijumlahkan per minggu. Hanya sesi yang RPE dan durasinya terisi. Minggu pemulihan dan taper wajar lebih rendah.</small>`;
+}
+
+function splitTab() {
+  const T = hms(st.raceT || '2:33:00'), D = 21.0975;
+  const f = k => k <= 3 ? 1.03 : k <= 18 ? 1 : .99;
+  const dists = []; for (let k = 1; k <= 21; k++) dists.push(1); dists.push(D - 21);
+  const base = T / dists.reduce((a, d, i) => a + d * f(i + 1), 0);
+  const notes = { 1: 'Tahan diri, mulai santai', 4: 'Masuk pace target', 10: 'Cek HR 170–178', 19: 'Boleh dipercepat bila kuat' };
+  let cum = 0, gel = 1, rows = '';
+  dists.forEach((d, i) => {
+    const k = i + 1, pace = base * f(k); cum += pace * d;
+    let n = notes[k] || '';
+    if (d === 1 && cum >= gel * 2100 && T - cum > 600) { n = '🍬 Gel/isotonik' + (n ? '. ' + n : ''); gel++; }
+    rows += `<tr><td>${k <= 21 ? k : '21,1'}</td><td>${pc(pace)}</td><td>${fh(cum)}</td><td>${n}</td></tr>`;
+  });
+  return `<p style="margin:8px 0">Rata-rata <b>${pc(T / D)}/km</b> untuk ${fh(T)}. Km 1–3: ${pc(base * 1.03)}, km 4–18: ${pc(base)}, km 19–21: ${pc(base * .99)}.</p>
+    <table><tr><th>Km</th><th>Pace</th><th>Waktu</th><th>Catatan</th></tr>${rows}</table>
+    <small style="color:var(--mu);display:block;margin-top:6px">Mulai 3% lebih lambat, lalu pace stabil, dan 1% lebih cepat di akhir. Gel kira-kira tiap 35 mnt sesuai panduan. Target plan: 2:30–2:36, HR race 170–178. Ubah faktor di fungsi splitTab bila ingin strategi lain.</small>`;
+}
+
 function renderProg() {
   const weeks = [...new Set(S.map(s => s.w))], lg = (a, b) => `<div class="lgd"><span>┄ ${a}</span><span style="color:var(--ac)">● ${b}</span></div>`;
   const wp = weeks.map(w => S.filter(s => s.w === w).reduce((a, s) => a + km(s), 0));
@@ -412,7 +470,7 @@ function renderProg() {
     <div class="stat"><b>${nk(Math.max(0, ...la.map(v => v || 0)))}</b><span>long run terjauh</span></div></div>
     <h2>Km mingguan: plan vs aktual (lari + cycling)</h2><div class="card">${chart(weeks, wp, wa, false, 0, wc)}
     <div class="lgd"><span style="opacity:.6">■ Plan</span><span style="color:var(--ac)">■ Lari</span><span style="color:var(--t-cy)">■ Cycling</span></div></div>
-    <h2>Tren long run menuju 21 km</h2><div class="card">${chart(weeks, lp, la, true, 21.1)}${lg('Plan', 'Aktual')}</div><h2>Proyeksi waktu race</h2><div class="card">${proj()}</div><h2>Puasa vs tidak puasa</h2><div class="card">${fastCmp()}</div><h2>Efisiensi aerobik</h2><div class="card">${effCard()}</div>${ltCard()}${wkCard(weeks)}`;
+    <h2>Beban latihan mingguan</h2><div class="card">${loadCard(weeks)}</div><h2>Tren long run menuju 21 km</h2><div class="card">${chart(weeks, lp, la, true, 21.1)}${lg('Plan', 'Aktual')}</div><h2>Proyeksi waktu race</h2><div class="card">${proj()}</div><h2>Puasa vs tidak puasa</h2><div class="card">${fastCmp()}</div><h2>Efisiensi aerobik</h2><div class="card">${effCard()}</div><h2>Beban strength</h2><div class="card">${strCard()}</div>${ltCard()}${wkCard(weeks)}`;
 }
 
 const strengthHtml = () => {
@@ -434,6 +492,7 @@ function renderInfo() {
     <h2>Zona latihan</h2><div class="card"><table>
     <tr><th>Zona</th><th>HR</th><th>Pace</th></tr>
     ${DATA.zones.map((z0, i) => { const z = st.zn[i] || z0; return `<tr><td><b>${esc(z[0])}</b><br><small style="color:var(--mu)">${esc(z[3])}</small></td><td>${esc(z[1])}</td><td>${esc(z[2])}</td></tr>`; }).join('')}</table></div>
+    <h2>Rencana split race day</h2><div class="card"><label>Target waktu (h:mm:ss)<input id="rt" value="${esc(st.raceT || '2:33:00')}" inputmode="numeric" placeholder="2:33:00"></label><div id="rtab">${splitTab()}</div></div>
     ${strengthHtml()}
     <h2>Panduan Ramadan & umum</h2><div class="card"><dl class="g">
     ${DATA.guide.map(g => `<dt>${esc(g[0])}</dt><dd>${esc(g[1])}</dd>`).join('')}</dl></div>
@@ -460,6 +519,26 @@ function openSes(d) {
     <div class="acts">${act(x)}<button class="btn sm" data-cl>Tutup</button></div>`;
   show();
 }
+const strEx = s => {
+  const g = !DATA.strength ? null : /Strength A/.test(s.t) ? DATA.strength[0] : /Strength B/.test(s.t) ? DATA.strength[1] : null;
+  return g ? g.ex.filter(e => !/dtk/.test(e[2])) : [];
+};
+const lastWt = (x, n) => {
+  const r = sorted().filter(s => s.d !== x.d && s.t === x.t && st.log[s.d] && st.log[s.d].wt && st.log[s.d].wt[n]);
+  return r.length ? st.log[r[r.length - 1].d].wt[n] : '';
+};
+const wtFields = (x, l) => {
+  const E = strEx(x); if (!E.length) return '';
+  return `<p style="color:var(--mu);font-size:13px;margin-bottom:6px">Beban (kg) per gerakan. Untuk dumbbell isi beban per tangan. Kosongkan jika berat badan.</p><div class="g2">${E.map((e, i) => {
+    const lw = lastWt(x, e[0]);
+    return `<label>${esc(e[0])}<input id="w${i}" type="number" step="0.5" min="0" inputmode="decimal" value="${(l.wt && l.wt[e[0]]) || ''}" placeholder="${lw ? 'terakhir ' + nk(lw) : ''}"></label>`;
+  }).join('')}</div>`;
+};
+const readWt = d => {
+  const x = S.find(y => y.d === d), o = {};
+  strEx(x).forEach((e, i) => { const v = parseFloat(($('#w' + i) || {}).value); if (v > 0) o[e[0]] = v; });
+  return o;
+};
 function openLog(d) {
   const x = S.find(y => y.d === d), l = st.log[d] || {}, run = km(x) > 0 || isCy(x);
   $('#dlg').innerHTML = `<h3>Catat · ${esc(x.t)}</h3>
@@ -468,7 +547,7 @@ function openLog(d) {
     <label>HR rata-rata<input id="l3" type="number" min="0" inputmode="numeric" value="${l.hr || ''}"></label>`
     : `<label>Durasi (menit)<input id="l2" type="number" min="0" inputmode="numeric" value="${l.min || ''}"></label>`}
     <div class="g2"><label>RPE (1–10)<input id="l5" type="number" min="1" max="10" inputmode="numeric" value="${l.rpe || ''}"></label><label>Tidur (jam)<input id="l6" type="number" step="0.5" min="0" inputmode="decimal" value="${l.sleep || ''}"></label></div><label class="ck"><input id="l7" type="checkbox" ${(l.fast !== undefined ? l.fast : isRamD(ed(x))) ? 'checked' : ''}> Sedang puasa</label>
-    <label>Catatan<textarea id="l4" rows="3" placeholder="mis. lutut agak nyeri">${esc(l.note || '')}</textarea></label>
+    ${wtFields(x, l)}<label>Catatan<textarea id="l4" rows="3" placeholder="mis. lutut agak nyeri">${esc(l.note || '')}</textarea></label>
     <div class="acts"><button class="btn" data-ls="${d}">Simpan & tandai selesai</button><button class="btn sm" data-cl>Batal</button></div>`;
   show();
 }
@@ -506,7 +585,7 @@ document.addEventListener('click', e => {
   if (x = g('data-lg')) return openLog(x.dataset.lg);
   if (x = g('data-ls')) {
     const d = x.dataset.ls, v = id => $(id) ? $(id).value : '';
-    st.log[d] = { km: parseFloat(v('#l1')) || 0, min: parseFloat(v('#l2')) || 0, hr: parseInt(v('#l3')) || 0, note: v('#l4').trim(), rpe: parseInt(v('#l5')) || 0, sleep: parseFloat(v('#l6')) || 0, fast: !!($('#l7') && $('#l7').checked) };
+    st.log[d] = { km: parseFloat(v('#l1')) || 0, min: parseFloat(v('#l2')) || 0, hr: parseInt(v('#l3')) || 0, note: v('#l4').trim(), rpe: parseInt(v('#l5')) || 0, sleep: parseFloat(v('#l6')) || 0, fast: !!($('#l7') && $('#l7').checked), wt: readWt(d) };
     st.done[d] = 1; delete st.skip[d]; return done();
   }
   if (x = g('data-sk')) { st.skip[x.dataset.sk] = 1; delete st.done[x.dataset.sk]; return done(); }
@@ -556,6 +635,12 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => { if (e.target.id === 'g1' || e.target.id === 'g2') $('#gpv').innerHTML = shiftPv(); });
 
 document.addEventListener('change', e => {
+  if (e.target.id === 'rt') {
+    const v = e.target.value.trim();
+    if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(v) && hms(v) > 3600) { st.raceT = v; save(); $('#rtab').innerHTML = splitTab(); }
+    else alert('Format waktu h:mm:ss, mis. 2:33:00.');
+    return;
+  }
   if (e.target.id === 'wsel') { $('#wpre').textContent = weekText(+e.target.value); return; }
   if (e.target.id !== 'file' || !e.target.files[0]) return;
   const r = new FileReader();
