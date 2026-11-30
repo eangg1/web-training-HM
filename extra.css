@@ -58,3 +58,5 @@ dialog{margin:auto;max-height:calc(100dvh - 32px);overflow-y:auto}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--t-cy:#2dd4bf}}
 :root[data-theme=dark]{--t-cy:#2dd4bf}
 .ty-cy{--tc:var(--t-cy)}
+.bc{fill:var(--t-cy)}
+.split{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-top:10px}.split .sr{color:var(--ac)}.split .sc{color:var(--t-cy)}.split b{margin-left:auto}

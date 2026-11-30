@@ -1,5 +1,5 @@
 (() => {
-const VER = '1.4.1';
+const VER = '1.4.2';
 const $ = s => document.querySelector(s), KEY = 'hm-tracker-v1';
 const S = DATA.sessions, ORIG = JSON.parse(JSON.stringify(S));
 const norm = o => Object.assign({ done: {}, mode: 'adj', edits: {}, log: {}, skip: {}, move: {}, lastBak: 0, lt: [], zn: {}, undo: null }, o);
@@ -30,6 +30,7 @@ const sorted = () => S.slice().sort((a, b) => ed(a) < ed(b) ? -1 : ed(a) > ed(b)
 const pc = sec => { const r = Math.round(sec); return Math.floor(r / 60) + ':' + pad(r % 60); };
 const isCy = s => /Cycling/.test(s.t);
 const ak = s => { if (isCy(s)) return 0; const l = st.log[s.d]; return l && l.km ? l.km : km(s); };
+const ck = s => { if (!isCy(s)) return 0; const l = st.log[s.d]; return l && l.km ? l.km : 0; };
 const target = s => (/Run 2/.test(s.t) || /Long run/.test(s.t)) && !/race pace/.test(txt(s)) ? [475, 535] : null;
 const easyLim = () => parseInt(((st.zn[0] || DATA.zones[0])[1].match(/\d+/) || [163])[0]);
 const isEasy = s => !!target(s) || (/Run 1/.test(s.t) && /easy/.test(txt(s)) && !/Z[345]|race pace/.test(txt(s)));
@@ -78,12 +79,13 @@ function stats() {
 }
 
 const cw = () => (sorted().find(s => pend(s) && ed(s) >= today()) || S[S.length - 1]).w;
+const weekCy = w => S.filter(s => s.w === w && st.done[s.d]).reduce((a, s) => a + ck(s), 0);
 const weekAct = w => S.filter(s => s.w === w && st.done[s.d]).reduce((a, s) => a + ak(s), 0);
 
 const weekCard = () => {
   const w = cw(), ss = S.filter(s => s.w === w), p = ss.reduce((a, s) => a + km(s), 0), a = weekAct(w);
-  const left = ss.filter(pend).length, d = ss.filter(s => st.done[s.d]).length;
-  return `<h2>Minggu ${w} · ${ss[0].ph}</h2><div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>${nk(a)} / ${nk(p)} km</b><span style="color:var(--mu)">${d} selesai · ${left} tersisa</span></div><div class="bar"><i style="width:${p ? Math.min(100, Math.round(a / p * 100)) : 0}%"></i></div></div>`;
+  const left = ss.filter(pend).length, d = ss.filter(s => st.done[s.d]).length, c = weekCy(w);
+  return `<h2>Minggu ${w} · ${ss[0].ph}</h2><div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>${nk(a)} / ${nk(p)} km</b><span style="color:var(--mu)">${d} selesai · ${left} tersisa</span></div><div class="bar"><i style="width:${p ? Math.min(100, Math.round(a / p * 100)) : 0}%"></i></div><div class="split"><span class="sr">🏃 Lari ${nk(a)} km</span><span class="sc">🚴 Cycling ${nk(c)} km</span><b>Total ${nk(a + c)} km</b></div></div>`;
 };
 
 const warns = () => {
@@ -130,7 +132,7 @@ function csv() {
   const rows = [['tanggal', 'tanggal_plan', 'minggu', 'fase', 'sesi', 'status', 'km_plan', 'km_aktual', 'durasi_mnt', 'pace_per_km', 'hr_rata2', 'rpe', 'tidur_jam', 'puasa', 'catatan']];
   sorted().forEach(s => {
     const l = st.log[s.d] || {}, sec = l.km && l.min ? l.min * 60 / l.km : 0;
-    rows.push([ed(s), s.d, s.w, s.ph, s.t, st.done[s.d] ? 'selesai' : st.skip[s.d] ? 'dilewati' : st.move[s.d] ? 'dipindah' : 'belum', km(s), st.done[s.d] ? ak(s) : '', l.min || '', sec ? pc(sec) : '', l.hr || '', l.rpe || '', l.sleep || '', l.fast ? 'ya' : (st.done[s.d] ? 'tidak' : ''), l.note || '']);
+    rows.push([ed(s), s.d, s.w, s.ph, s.t, st.done[s.d] ? 'selesai' : st.skip[s.d] ? 'dilewati' : st.move[s.d] ? 'dipindah' : 'belum', km(s), st.done[s.d] ? (isCy(s) ? ck(s) : ak(s)) : '', l.min || '', sec ? pc(sec) : '', l.hr || '', l.rpe || '', l.sleep || '', l.fast ? 'ya' : (st.done[s.d] ? 'tidak' : ''), l.note || '']);
   });
   dl('hm-riwayat.csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
@@ -231,6 +233,7 @@ function weekText(w) {
   const rp = d.map(s => st.log[s.d] && st.log[s.d].rpe).filter(Boolean), nt = d.map(s => st.log[s.d] && st.log[s.d].note).filter(Boolean);
   const L = [`🏃 Minggu ${w} · ${ss[0].ph}`, `Km: ${nk(weekAct(w))} dari ${nk(p)} (plan)`, `Sesi: ${d.length}/${ss.length} selesai${sk.length ? ', ' + sk.length + ' skip' : ''}`];
   if (lr && st.done[lr.d]) L.push(`Long run: ${nk(ak(lr))} km`);
+  if (weekCy(w)) L.push(`Cycling: ${nk(weekCy(w))} km`);
   if (tk && tm) L.push(`Pace rata-rata: ${pc(tm * 60 / tk)}/km`);
   if (rp.length) L.push(`RPE rata-rata: ${nk(rp.reduce((x, y) => x + y, 0) / rp.length)}`);
   if (nt.length) L.push('Catatan: ' + nt.join('; '));
@@ -374,14 +377,15 @@ function renderPlan() {
   $('#plan').innerHTML = pvBar() + (pv === 'cal' ? calHtml() : html);
 }
 
-function chart(L, A, B, line, ref) {
-  const W = 340, H = 170, p = 26, b = 22, mx = Math.max(...A, ...B.filter(v => v != null), ref || 0, 1) * 1.1, bw = (W - p) / L.length;
+function chart(L, A, B, line, ref, C) {
+  const W = 340, H = 170, p = 26, b = 22, mx = Math.max(...A, ...B.map((v, i) => (v || 0) + (C ? C[i] : 0)), ref || 0, 1) * 1.1, bw = (W - p) / L.length;
   const y = v => H - b - (H - b - 8) * v / mx, cx = i => p + bw * i + bw / 2;
   let g = '';
   [0, .5, 1].forEach(f => { const v = mx / 1.1 * f; g += `<line x1="${p}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${p - 4}" y="${y(v) + 3}" class="gt" text-anchor="end">${Math.round(v)}</text>`; });
   L.forEach((l, i) => {
     g += `<text x="${cx(i)}" y="${H - 6}" class="gt" text-anchor="middle">${l}</text>`;
     if (!line) [[A[i], .12, 'bp'], [B[i], .5, 'ba']].forEach(([v, o, c]) => g += `<rect x="${p + bw * (i + o)}" y="${y(v)}" width="${bw * .36}" height="${H - b - y(v)}" class="${c}"/>`);
+    if (!line && C && C[i] > 0) g += `<rect x="${p + bw * (i + .5)}" y="${y(B[i] + C[i])}" width="${bw * .36}" height="${y(B[i]) - y(B[i] + C[i])}" class="bc"/>`;
   });
   if (line) {
     g += `<polyline class="lp" points="${A.map((v, i) => cx(i) + ',' + y(v)).join(' ')}"/>`;
@@ -396,14 +400,15 @@ function renderProg() {
   const weeks = [...new Set(S.map(s => s.w))], lg = (a, b) => `<div class="lgd"><span>┄ ${a}</span><span style="color:var(--ac)">● ${b}</span></div>`;
   const wp = weeks.map(w => S.filter(s => s.w === w).reduce((a, s) => a + km(s), 0));
   const wa = weeks.map(w => S.filter(s => s.w === w && st.done[s.d]).reduce((a, s) => a + ak(s), 0));
+  const wc = weeks.map(w => weekCy(w));
   const lr = weeks.map(w => S.find(s => s.w === w && /Run 3|RACE/.test(s.t)));
   const lp = lr.map(s => s ? km(s) : 0), la = lr.map(s => s && st.done[s.d] ? ak(s) : null);
   const last = la.filter(v => v != null).pop(), totA = wa.reduce((a, b) => a + b, 0);
   $('#prog').innerHTML = `<div class="stats"><div class="stat"><b>${nk(totA)}</b><span>km aktual total</span></div>
     <div class="stat"><b>${last != null ? nk(last) : '–'}</b><span>long run terakhir</span></div>
     <div class="stat"><b>${nk(Math.max(0, ...la.map(v => v || 0)))}</b><span>long run terjauh</span></div></div>
-    <h2>Km mingguan: plan vs aktual</h2><div class="card">${chart(weeks, wp, wa, false)}
-    <div class="lgd"><span style="opacity:.6">■ Plan</span><span style="color:var(--ac)">■ Aktual</span></div></div>
+    <h2>Km mingguan: plan vs aktual (lari + cycling)</h2><div class="card">${chart(weeks, wp, wa, false, 0, wc)}
+    <div class="lgd"><span style="opacity:.6">■ Plan</span><span style="color:var(--ac)">■ Lari</span><span style="color:var(--t-cy)">■ Cycling</span></div></div>
     <h2>Tren long run menuju 21 km</h2><div class="card">${chart(weeks, lp, la, true, 21.1)}${lg('Plan', 'Aktual')}</div><h2>Proyeksi waktu race</h2><div class="card">${proj()}</div><h2>Puasa vs tidak puasa</h2><div class="card">${fastCmp()}</div><h2>Efisiensi aerobik</h2><div class="card">${effCard()}</div>${ltCard()}${wkCard(weeks)}`;
 }
 
@@ -596,3 +601,4 @@ render();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
+
