@@ -64,3 +64,5 @@ dialog{margin:auto;max-height:calc(100dvh - 32px);overflow-y:auto}
 .bar.cy i{background:var(--t-cy)}
 
 .bw{fill:var(--wr)}
+
+.adv ul{padding-left:20px;margin:8px 0}.adv li{margin-bottom:4px;font-size:14px}.adv .nx{border-top:1px solid var(--bd);padding-top:8px;margin-top:6px}.adv small{display:block;color:var(--mu);font-size:12px;margin-top:8px}
